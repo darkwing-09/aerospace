@@ -368,6 +368,11 @@ async def chat_stream(req: ChatRequest):
                     conversation_id=req.session_id,
                 ):
                     yield event
+            elif os.environ.get("ENABLE_AGENT_LOOP", "true").lower() == "true":
+                # Instructor → retrieve → answer → optimizer loop → suggestions (agent_loop.py)
+                from agent_loop import run_loop
+                async for event in run_loop(target_id, messages_dicts):
+                    yield event
             elif settings.ENABLE_MULTI_AGENT:
                 async for event in multi_agent_orchestrator.execute_query_stream(
                     target_id, messages_dicts, model_svc

@@ -1,0 +1,13 @@
+{
+  "generated": "2026-12-02 12:10",
+  "tolerance": 0.05,
+  "answer": {
+    "factual": "qwen3:1.7b",
+    "math": "phi4-mini:latest",
+    "procedure": "qwen2.5:3b",
+    "code": "qwen2.5:3b"
+  },
+  "instructor": "qwen3:4b-instruct-2507-q4_K_M",
+  "instructor_prompt": "v2",
+  "optimizer": "qwen2.5:3b"
+}

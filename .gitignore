@@ -37,3 +37,10 @@ backend/data_repository/adapter_scratch/
 .claude/
 .safetensors_cache.json
 
+
+# Benchmark data (large / regenerable)
+bench/corpus/
+bench/questions/cache/
+bench/questions/media/
+bench/results/*.db
+bench/results/*.db-*

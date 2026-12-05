@@ -245,6 +245,24 @@ class MultiAgentOrchestrator:
                 context_blocks.append(
                     f"Page {vr['page_number']} ({'Schematic Diagram' if vr.get('is_schematic') else 'Document Content'}):\n{snippet}"
                 )
+
+            # Procedures often continue across adjacent pages (e.g. warnings on the
+            # page after a summary), so add the neighbours of the best hit as text.
+            used = {vr["page_number"] for vr in visual_results[:3]}
+            top_page = visual_results[0]["page_number"]
+            if doc_path.exists():
+                try:
+                    import fitz
+                    doc = fitz.open(str(doc_path))
+                    for n in (top_page - 1, top_page + 1):
+                        if n in used or not (1 <= n <= len(doc)):
+                            continue
+                        n_text = doc[n - 1].get_text("text")[:1500].strip()
+                        if n_text:
+                            context_blocks.append(f"Page {n} (Adjacent Page):\n{n_text}")
+                    doc.close()
+                except Exception as e:
+                    print(f"[AgentOrchestrator] Adjacent page note: {e}")
         elif doc_path.exists():
             try:
                 import fitz

@@ -217,6 +217,21 @@ export default function useChat(aircraftId, onPageRef) {
               continue
             }
 
+            if (payload.startsWith('[SUGGESTIONS:')) {
+              try {
+                const jsonStr = payload.replace(/^\[SUGGESTIONS:/, '').replace(/\]$/, '')
+                const suggestions = JSON.parse(jsonStr).filter((s) => typeof s === 'string' && s.trim())
+                setMessages((prev) => {
+                  const next = [...prev]
+                  if (next.length > 0) {
+                    next[next.length - 1] = { ...next[next.length - 1], suggestions }
+                  }
+                  return next
+                })
+              } catch (e) {}
+              continue
+            }
+
             if (payload.startsWith('[PAGE_REF:')) {
               const match = payload.match(/\[PAGE_REF:(\d+)\]/)
               if (match) {

@@ -158,6 +158,16 @@ export default function ChatPanel({
             message={msg}
             onPageClick={onPageClick}
             onOpenInspector={onOpenInspector}
+            onSuggest={
+              !isStreaming && idx === messages.length - 1
+                ? (q) => {
+                    isNearBottomRef.current = true
+                    setUserHasScrolledUp(false)
+                    onSend(q)
+                    setTimeout(scrollToBottom, 50)
+                  }
+                : undefined
+            }
           />
         ))}
 

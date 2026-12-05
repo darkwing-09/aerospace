@@ -204,7 +204,7 @@ const markdownComponents = {
   ),
 }
 
-export default function MessageBubble({ message, onPageClick, onOpenInspector }) {
+export default function MessageBubble({ message, onPageClick, onOpenInspector, onSuggest }) {
   const isAI = message.role === 'assistant'
 
   if (!isAI) {
@@ -322,6 +322,25 @@ export default function MessageBubble({ message, onPageClick, onOpenInspector })
             evaluation={message.evaluation}
             onOpenInspector={onOpenInspector}
           />
+        )}
+
+        {/* 5. Follow-up suggestions from the agent loop's Suggester */}
+        {!message.isStreaming && message.suggestions?.length > 0 && onSuggest && (
+          <div className="mt-3" role="group" aria-label="Suggested follow-up questions">
+            <div className="text-xs text-gray-400 mb-1.5">Ask next</div>
+            <div className="flex flex-wrap gap-2">
+              {message.suggestions.map((s, i) => (
+                <button
+                  key={i}
+                  type="button"
+                  onClick={() => onSuggest(s)}
+                  className="text-start text-sm min-h-[44px] px-3 py-2 rounded-lg border border-slate-border bg-navy-700 text-gray-200 hover:border-orange hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-orange transition-colors duration-150 motion-reduce:transition-none"
+                >
+                  {s}
+                </button>
+              ))}
+            </div>
+          </div>
         )}
       </div>
     </div>

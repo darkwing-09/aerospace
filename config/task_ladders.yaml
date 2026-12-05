@@ -1,0 +1,164 @@
+# AeroMind — Task taxonomy, SLM ladders and 2000-question mix
+#
+# Each task lists candidate models from LARGEST to SMALLEST. The benchmark runner
+# walks down each ladder and keeps the smallest model whose score stays within
+# `stop_rule` of the best model on that task.
+#
+# Hardware ceiling: CPU-only laptop (i7-1185G7, 31 GB RAM) -> models <= ~5B params.
+# Fallback (aggregator) answers anything no SLM passes.
+
+version: 1
+
+fallback_model: gemma3:4b        # change to gemma4:e4b if quality matters more than speed
+
+stop_rule:
+  max_score_drop: 0.03           # smallest model may score at most 3 points below the best
+  max_grounding_fail_increase: 0.02
+  min_items_for_decision: 150    # don't pick a model on fewer scored questions than this
+
+difficulty_levels:
+  easy:   "single fact, stated verbatim on one page"
+  medium: "paraphrased, or 2 facts on the same page, or a 1-step calculation"
+  hard:   "across pages/documents, multi-step calculation, or diagram + text together"
+
+difficulty_split: { easy: 0.40, medium: 0.35, hard: 0.25 }
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PIPELINE ROLES — not answer types. Scored on data derived from the 2000 set,
+# so they cost no extra questions.
+# ─────────────────────────────────────────────────────────────────────────────
+roles:
+  instructor:
+    job: "Decide: retrieval needed? which task type? (JSON output)"
+    metric: label_accuracy           # vs. labels stored on every question
+    eval_items: all_2000
+    ladder: [qwen3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b, qwen2.5:0.5b, gemma3:270m]
+
+  query_rewriter:
+    job: "Rewrite / split the question into search queries"
+    metric: retrieval_recall_at_5    # recall of gold pages after rewriting
+    eval_items: retrieval_needed_subset
+    ladder: [qwen3:4b, qwen3:1.7b, gemma3:1b, qwen3:0.6b, gemma3:270m]
+
+  embedder:
+    job: "Turn pages and queries into vectors for search"
+    metric: [recall_at_5, mrr]
+    eval_items: retrieval_needed_subset
+    ladder: [qwen3-embedding:0.6b, embeddinggemma, nomic-embed-text, all-minilm]
+    baseline: bm25                   # current keyword ranking; an embedder must beat it
+
+  optimizer:
+    job: "Check every claim against retrieved pages; list what is missing; pass/loop"
+    metric: [hallucination_recall, false_alarm_rate]
+    eval_items: "answers from the benchmark runs, plus copies with injected wrong numbers/facts"
+    ladder: [qwen3:4b, phi4-mini, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+
+  suggester:
+    job: "Propose 3 follow-up questions the documents can answer"
+    metric: answerable_rate          # share of suggestions whose answer exists in the corpus
+    eval_items: 200 sampled answers
+    ladder: [qwen3:1.7b, gemma3:1b, qwen3:0.6b, gemma3:270m]
+
+# ─────────────────────────────────────────────────────────────────────────────
+# ANSWER TASKS — each question in the 2000 set belongs to exactly one.
+# ─────────────────────────────────────────────────────────────────────────────
+tasks:
+  factual_grounded:
+    job: "Answer a fact found in the documents, with page citation"
+    questions: 300
+    metric: [answer_match, citation_correct]
+    ladder: [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, qwen2.5:1.5b, gemma3:1b, qwen3:0.6b, qwen2.5:0.5b]
+
+  procedure:
+    job: "Give ordered steps (checklists, start-up, install steps)"
+    questions: 150
+    metric: [step_recall, step_order]
+    ladder: [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+
+  reasoning_multihop:
+    job: "Combine facts across pages/documents to reach a conclusion"
+    questions: 250
+    metric: [key_fact_recall, judge_score]
+    ladder: [qwen3:4b, phi4-mini, deepseek-r1:1.5b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+
+  math_numeric:
+    job: "Extract values from documents and compute (unit conversion, formulas)"
+    questions: 250
+    metric: numeric_match_within_1pct
+    note: "Model must call the deterministic calculator tool; scored on final number"
+    ladder: [qwen3:4b, phi4-mini, deepseek-r1:1.5b, qwen3:1.7b, qwen2.5:1.5b, qwen3:0.6b]
+
+  table_structured:
+    job: "Look up / filter / aggregate rows in tables, CSV, XLSX"
+    questions: 200
+    metric: exact_match
+    ladder: [qwen3:4b, phi4-mini, llama3.2:3b, qwen3:1.7b, qwen2.5:1.5b, qwen3:0.6b]
+
+  visual_diagram:
+    job: "Read diagrams, schematics, gauges, charts, scanned pages"
+    questions: 250
+    metric: [answer_match, judge_score]
+    ladder: [gemma3:4b, qwen2.5vl:3b, granite3.2-vision, qwen3-vl:2b, moondream]
+
+  code:
+    job: "Explain, write or fix code using documented APIs"
+    questions: 200
+    metric: [tests_pass, answer_match]
+    ladder: [qwen2.5-coder:3b, qwen3:4b, qwen2.5-coder:1.5b, qwen3:1.7b, qwen2.5-coder:0.5b]
+
+  summarization:
+    job: "Summarise a section or document"
+    questions: 100
+    metric: key_fact_coverage
+    ladder: [qwen3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b, gemma3:270m]
+
+  closed_book:
+    job: "General knowledge — instructor should skip retrieval"
+    questions: 150
+    metric: answer_match
+    ladder: [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+
+  unanswerable:
+    job: "Question the documents cannot answer — must say so, not guess"
+    questions: 150
+    metric: correct_abstention_rate
+    ladder: [qwen3:4b, gemma3:4b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+
+# total questions: 300+150+250+250+200+250+200+100+150+150 = 2000
+
+screening:
+  questions_per_task: 30         # 300-question screening set run on EVERY ladder model
+  finalists_per_task: 3          # only these run the full task slice
+
+# ─────────────────────────────────────────────────────────────────────────────
+# CAPABILITY GROUPS — ladders for the 82-capability bank (bench/build_questions.py).
+# Largest → smallest. The first entry is the reference ("best") for the stop rule.
+# ─────────────────────────────────────────────────────────────────────────────
+judge_model: gemma3:4b             # scores open-ended answers (creativity, explanations, bash)
+
+capability_groups:
+  reasoning:   [qwen3:4b, phi4-mini, gemma3:4b, llama3.2:3b, deepseek-r1:1.5b, qwen3:1.7b, gemma3:1b, qwen3:0.6b, gemma3:270m]
+  math:        [qwen3:4b, phi4-mini, gemma3:4b, deepseek-r1:1.5b, qwen3:1.7b, qwen2.5:1.5b, qwen3:0.6b]
+  code:        [qwen2.5-coder:3b, qwen3:4b, phi4-mini, qwen2.5-coder:1.5b, qwen3:1.7b, qwen2.5-coder:0.5b, qwen3:0.6b]
+  language:    [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, qwen2.5:1.5b, gemma3:1b, qwen3:0.6b, qwen2.5:0.5b, gemma3:270m]
+  knowledge:   [qwen3:4b, gemma3:4b, phi4-mini, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+  vision:      [gemma3:4b, qwen2.5vl:3b, granite3.2-vision, qwen3-vl:2b, moondream]
+  agentic:     [qwen3:4b, phi4-mini, llama3.2:3b, qwen3:1.7b, qwen2.5:1.5b, qwen3:0.6b]
+  reliability: [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b, gemma3:270m]
+  documents:   [qwen3:4b, gemma3:4b, llama3.2:3b, qwen3:1.7b, gemma3:1b, qwen3:0.6b]
+  audio:       []                  # needs whisper / TTS runners (pending)
+
+generation:
+  temperature: 0
+  think: false                     # thinking models answer directly (fair + 5-10x faster on CPU)
+  num_predict: { default: 512, code: 1024 }
+  timeout_s: 900
+
+# ─────────────────────────────────────────────────────────────────────────────
+# PHONE PROFILE — the report also picks the best model that fits this device.
+# Limits are estimates for llama.cpp-class engines (Q4 GGUF) on Android; verify on the phone.
+# ─────────────────────────────────────────────────────────────────────────────
+phone_profile:
+  device: "OnePlus Nord CE 2 5G (8 GB RAM, MediaTek Dimensity 900, Android)"
+  comfortable_max_gb: 1.6        # model file size: runs smoothly alongside Android + other apps
+  stretch_max_gb: 2.6            # loads, but slow and may be killed in the background

@@ -297,22 +297,34 @@ class VisualRAGService:
         from collections import Counter
 
         q_terms = list(dict.fromkeys(self._tokenize(query)))
-        if not q_terms:
+        if not q_terms or not pages:
             return []
 
-        docs = []
-        for p in pages:
-            heading_text = " ".join(p.get("headings", []))
-            toks = self._tokenize(p.get("text", "")) + self._tokenize(heading_text) * 3
-            docs.append(Counter(toks))
+        # Tokenising every page is the slow part (≈0.5 s for a 500-page PDF), so the per-page term counts are
+        # cached, keyed by the page numbers, text lengths and headings. Same pages → same index.
+        key = tuple((p.get("page_number"), len(p.get("text", "")), tuple(p.get("headings", []))) for p in pages)
+        cache = VisualRAGService.__dict__.get("_bm25_cache")
+        if cache is None:
+            cache = {}
+            VisualRAGService._bm25_cache = cache
+        if key not in cache:
+            docs = []
+            for p in pages:
+                heading_text = " ".join(p.get("headings", []))
+                toks = self._tokenize(p.get("text", "")) + self._tokenize(heading_text) * 3
+                docs.append(Counter(toks))
+            if len(cache) > 32:
+                cache.clear()
+            cache[key] = (docs, [sum(d.values()) for d in docs])
+        docs, lens = cache[key]
         n = len(docs)
-        avgdl = (sum(sum(d.values()) for d in docs) / n) or 1.0
+        avgdl = (sum(lens) / n) or 1.0
         df = {t: sum(1 for d in docs if t in d) for t in q_terms}
 
         k1, b = 1.5, 0.75
         scored = []
-        for p, d in zip(pages, docs):
-            dl = sum(d.values()) or 1
+        for p, d, dl in zip(pages, docs, lens):
+            dl = dl or 1
             score = 0.0
             for t in q_terms:
                 tf = d.get(t, 0)
